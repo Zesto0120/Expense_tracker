@@ -6,22 +6,41 @@ import '../theme/app_colors.dart';
 import '../utils/format.dart';
 
 /// Deletes a transaction and shows an "Undo" bar at the bottom.
-void deleteWithUndo(BuildContext context, Txn txn) {
-  // grab the messenger first, because the tile disappears after deleting
+Future<void> deleteWithUndo(BuildContext context, Txn txn) async {
   final messenger = ScaffoldMessenger.of(context);
-  final removed = store.remove(txn.id);
-  if (removed == null) return;
-  messenger
-    ..clearSnackBars()
-    ..showSnackBar(
-      SnackBar(
-        content: Text('Deleted "${removed.title}"'),
-        action: SnackBarAction(
-          label: 'Undo',
-          onPressed: () => store.restore(removed),
+
+  try {
+    final removed = await store.remove(txn.id);
+    if (removed == null) return;
+
+    messenger
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Deleted "${removed.title}"'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () async {
+              try {
+                await store.restore(removed);
+              } catch (e) {
+                messenger.showSnackBar(
+                  const SnackBar(
+                    content: Text('Could not restore transaction.'),
+                  ),
+                );
+              }
+            },
+          ),
         ),
+      );
+  } catch (e) {
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Could not delete transaction.'),
       ),
     );
+  }
 }
 
 /// One row in a transaction list.

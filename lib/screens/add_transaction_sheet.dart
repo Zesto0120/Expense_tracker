@@ -48,21 +48,31 @@ class _AddSheetState extends State<_AddSheet> {
     });
   }
 
-  void _save() {
-    final amount = double.tryParse(_amountCtrl.text.trim());
-    if (amount == null || amount <= 0) {
-      setState(() => _error = 'Enter an amount greater than zero');
-      return;
-    }
-    final title = _titleCtrl.text.trim();
-    store.add(
+  Future<void> _save() async {
+  final amount = double.tryParse(_amountCtrl.text.trim());
+
+  if (amount == null || amount <= 0) {
+    setState(() => _error = 'Enter an amount greater than zero');
+    return;
+  }
+
+  final title = _titleCtrl.text.trim();
+
+  try {
+    await store.add(
       title: title.isEmpty ? _category.label : title,
       category: _category,
       amount: amount,
       isIncome: _isIncome,
     );
+
+    if (!mounted) return;
     Navigator.pop(context, _isIncome);
+  } catch (e) {
+    if (!mounted) return;
+    setState(() => _error = 'Could not save transaction. Please try again.');
   }
+}
 
   InputDecoration _decoration(String hint, {String? prefix}) {
     OutlineInputBorder border(Color color, [double width = 1]) =>

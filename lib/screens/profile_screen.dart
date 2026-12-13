@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-
+import 'package:firebase_auth/firebase_auth.dart';
 import '../theme/app_colors.dart';
 
-/// Profile tab: simple placeholder. Each row is ready for you to build out.
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
@@ -13,38 +12,92 @@ class ProfileScreen extends StatelessWidget {
     (Icons.lock_rounded, 'Privacy'),
   ];
 
+  Future<void> _logout(BuildContext context) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Log out?'),
+        content: const Text(
+          'Are you sure you want to log out of your account?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Log out'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    try {
+      await FirebaseAuth.instance.signOut();
+    } catch (e) {
+      if (!context.mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not log out.')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser;
+
+    final displayName = user?.displayName ?? 'Your Wallet';
+    final email = user?.email ?? 'No email available';
+    final photoUrl = user?.photoURL;
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 28, 20, 100),
       children: [
-        const Center(
+        Center(
           child: CircleAvatar(
             radius: 38,
             backgroundColor: AppColors.primary,
-            child: Icon(Icons.person_rounded, size: 40, color: Colors.white),
+            backgroundImage:
+                photoUrl != null ? NetworkImage(photoUrl) : null,
+            child: photoUrl == null
+                ? const Icon(
+                    Icons.person_rounded,
+                    size: 40,
+                    color: Colors.white,
+                  )
+                : null,
           ),
         ),
+
         const SizedBox(height: 12),
-        const Center(
+
+        Center(
           child: Text(
-            'Your Wallet',
-            style: TextStyle(
+            displayName,
+            style: const TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.w700,
               color: AppColors.textDark,
             ),
           ),
         ),
-        const Center(
+
+        Center(
           child: Text(
-            'Daily expense tracker',
-            style: TextStyle(color: AppColors.textMuted),
+            email,
+            style: const TextStyle(color: AppColors.textMuted),
           ),
         ),
+
         const SizedBox(height: 18),
+
         ..._items.map((item) {
           final (icon, label) = item;
+
           return Padding(
             padding: const EdgeInsets.only(top: 10),
             child: Material(
@@ -83,6 +136,25 @@ class ProfileScreen extends StatelessWidget {
             ),
           );
         }),
+
+        const SizedBox(height: 24),
+
+        SizedBox(
+          width: double.infinity,
+          height: 52,
+          child: OutlinedButton.icon(
+            onPressed: () => _logout(context),
+            icon: const Icon(Icons.logout_rounded),
+            label: const Text('Log out'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.expense,
+              side: BorderSide(color: AppColors.expense),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }

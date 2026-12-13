@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' hide Category;
-
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import '../models/category.dart';
 import '../models/txn.dart';
 
@@ -16,11 +17,11 @@ enum Period {
 /// Screens listen to it, so when something changes (add / delete / filter)
 /// every screen refreshes automatically.
 class ExpenseStore extends ChangeNotifier {
-  ExpenseStore() {
-    _seedSampleData();
-  }
-
+  ExpenseStore();
+   
   final List<Txn> _all = [];
+  bool isLoading = false;
+
   int _nextId = 1;
 
   Period _period = Period.month;
@@ -32,6 +33,68 @@ class ExpenseStore extends ChangeNotifier {
   bool get hideAmounts => _hideAmounts;
 
   // ---------------------------------------------------------------- reading
+
+  Future<void> loadTransactions() async {
+  isLoading = true;
+  notifyListeners();
+
+  try {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      throw Exception('No authenticated user found.');
+    }
+
+    final snapshot = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid)
+        .collection('transactions')
+        .get();
+
+        debugPrint('LOADING USER: ${user.uid}');
+        debugPrint('TRANSACTIONS FOUND: ${snapshot.docs.length}');
+
+    _all.clear();
+
+    for (final doc in snapshot.docs) {
+      final data = doc.data();
+
+      final categoryName = data['category'] as String;
+
+      _all.add(
+        Txn(
+          id: _nextId++,
+          firestoreId: doc.id,
+          title: data['title'] as String,
+          category: Category.values.byName(categoryName),
+          amount: (data['amount'] as num).toDouble(),
+          date: (data['date'] as Timestamp).toDate(),
+          isIncome: data['isIncome'] as bool,
+        ),
+      );
+    }
+
+    debugPrint('TOTAL LOADED: ${_all.length}');
+    debugPrint('CURRENT PERIOD: $_period');
+    debugPrint('PERIOD START: $_periodStart');
+    debugPrint('VISIBLE TRANSACTIONS: ${visibleTxns.length}');
+    debugPrint('CALCULATED BALANCE: $balance');
+
+for (final txn in _all) {
+  debugPrint(
+    'TRANSACTION: ${txn.title} | '
+    'DATE: ${txn.date} | '
+    'AMOUNT: ${txn.amount} | '
+    'INCOME: ${txn.isIncome}',
+  );
+}
+
+
+  } finally {
+    isLoading = false;
+    notifyListeners();
+  }
+}
 
   /// First moment of today, this week (Monday) or this month.
   DateTime _startOf(Period p) {
@@ -157,74 +220,103 @@ class ExpenseStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void add({
-    required String title,
-    required Category category,
-    required double amount,
-    required bool isIncome,
-  }) {
-    _all.add(
-      Txn(
-        id: _nextId++,
-        title: title,
-        category: category,
-        amount: amount,
-        date: DateTime.now(),
-        isIncome: isIncome,
-      ),
-    );
-    notifyListeners();
+ Future<void> add({
+  required String title,
+  required Category category,
+  required double amount,
+  required bool isIncome,
+}) async {
+  final user = FirebaseAuth.instance.currentUser;
+
+  if (user == null) {
+    throw Exception('No authenticated user found.');
   }
+
+  final date = DateTime.now();
+
+  final transactionRef = FirebaseFirestore.instance
+      .collection('users')
+      .doc(user.uid)
+      .collection('transactions')
+      .doc();
+
+  debugPrint('USER UID: ${user.uid}');
+debugPrint('FIRESTORE PATH: ${transactionRef.path}');
+
+await transactionRef.set({
+  'title': title,
+  'category': category.name,
+  'amount': amount,
+  'date': Timestamp.fromDate(date),
+  'isIncome': isIncome,
+});
+
+debugPrint('FIRESTORE SAVE SUCCESSFUL');
+
+  _all.add(
+    Txn(
+      id: _nextId++,
+      firestoreId: transactionRef.id,
+      title: title,
+      category: category,
+      amount: amount,
+      date: date,
+      isIncome: isIncome,
+    ),
+  );
+
+  notifyListeners();
+}
 
   /// Removes a transaction and returns it (so it can be restored by "Undo").
-  Txn? remove(int id) {
-    final index = _all.indexWhere((t) => t.id == id);
-    if (index == -1) return null;
-    final removed = _all.removeAt(index);
-    notifyListeners();
-    return removed;
+  Future<Txn?> remove(int id) async {
+  final index = _all.indexWhere((t) => t.id == id);
+  if (index == -1) return null;
+
+  final txn = _all[index];
+  final user = FirebaseAuth.instance.currentUser;
+
+  if (user == null || txn.firestoreId == null) {
+    throw Exception('Transaction or user not found.');
   }
 
-  void restore(Txn txn) {
-    _all.add(txn);
-    notifyListeners();
+  await FirebaseFirestore.instance
+      .collection('users')
+      .doc(user.uid)
+      .collection('transactions')
+      .doc(txn.firestoreId)
+      .delete();
+
+  final removed = _all.removeAt(index);
+  notifyListeners();
+
+  return removed;
+}
+
+ Future<void> restore(Txn txn) async {
+  final user = FirebaseAuth.instance.currentUser;
+
+  if (user == null || txn.firestoreId == null) {
+    throw Exception('Transaction or user not found.');
   }
 
-  // ------------------------------------------------------------ sample data
+  await FirebaseFirestore.instance
+      .collection('users')
+      .doc(user.uid)
+      .collection('transactions')
+      .doc(txn.firestoreId)
+      .set({
+    'title': txn.title,
+    'category': txn.category.name,
+    'amount': txn.amount,
+    'date': Timestamp.fromDate(txn.date),
+    'isIncome': txn.isIncome,
+  });
 
-  void _seed(
-    String title,
-    Category category,
-    double amount,
-    int daysAgo, {
-    bool income = false,
-  }) {
-    _all.add(
-      Txn(
-        id: _nextId++,
-        title: title,
-        category: category,
-        amount: amount,
-        date: DateTime.now().subtract(Duration(days: daysAgo)),
-        isIncome: income,
-      ),
-    );
-  }
+  _all.add(txn);
+  notifyListeners();
+}
 
-  /// Fake data so the app looks alive. Delete these lines to start empty.
-  void _seedSampleData() {
-    _seed('Monthly salary', Category.salary, 25000, 8, income: true);
-    _seed('Lunch - Jollibee', Category.food, 185, 0);
-    _seed('Jeepney fare', Category.transport, 40, 0);
-    _seed('Groceries', Category.food, 1250, 1);
-    _seed('Electric bill', Category.bills, 1800, 2);
-    _seed('Shirt', Category.shopping, 650, 3);
-    _seed('Movie night', Category.fun, 420, 4);
-    _seed('Vitamins', Category.health, 380, 5);
-    _seed('Freelance job', Category.other, 3000, 6, income: true);
-    _seed('Grab ride', Category.transport, 210, 12);
-    _seed('Internet bill', Category.bills, 1299, 15);
-  }
 }
 
 /// One shared store for the whole app.

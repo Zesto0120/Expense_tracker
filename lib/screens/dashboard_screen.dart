@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
 
+import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import '../state/expense_store.dart';
 import '../theme/app_colors.dart';
 import '../widgets/balance_card.dart';
@@ -11,14 +12,20 @@ import '../widgets/txn_tile.dart';
 
 /// Home tab: balance, period toggle, spending chart, recent transactions.
 class DashboardScreen extends StatelessWidget {
-  const DashboardScreen({super.key, required this.onSeeAll});
+  const DashboardScreen({
+    super.key,
+    required this.onSeeAll,
+    required this.onProfileTap,
+  });
 
-  /// Called when the user taps "See all" (goes to the History tab).
+  /// Called when the user taps "See all".
   final VoidCallback onSeeAll;
+
+  /// Called when the user taps the profile picture.
+  final VoidCallback onProfileTap;
 
   @override
   Widget build(BuildContext context) {
-    // ListenableBuilder rebuilds this screen whenever the store changes.
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
@@ -28,7 +35,7 @@ class DashboardScreen extends StatelessWidget {
         return ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
           children: [
-            const _Header(),
+            _Header(onProfileTap: onProfileTap),
             const SizedBox(height: 20),
             BalanceCard(
               balance: store.balance,
@@ -74,23 +81,40 @@ class DashboardScreen extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header();
+  const _Header({required this.onProfileTap});
+
+  final VoidCallback onProfileTap;
 
   @override
   Widget build(BuildContext context) {
     final hour = DateTime.now().hour;
+
     final greeting = hour < 12
         ? 'Good morning'
         : hour < 18
-        ? 'Good afternoon'
-        : 'Good evening';
+            ? 'Good afternoon'
+            : 'Good evening';
+
+    final user = FirebaseAuth.instance.currentUser;
+
+    final userName = user?.displayName;
+
+    debugPrint('USER NAME: ${user?.displayName}');
+    debugPrint('USER EMAIL: ${user?.email}');
+    final greetingText =
+        userName == null || userName.trim().isEmpty
+            ? greeting
+            : '$greeting, $userName';
 
     return Row(
       children: [
-        const CircleAvatar(
-          radius: 22,
-          backgroundColor: AppColors.primary,
-          child: Icon(Icons.person_rounded, color: Colors.white),
+        GestureDetector(
+          onTap: onProfileTap,
+          child: const CircleAvatar(
+            radius: 22,
+            backgroundColor: AppColors.primary,
+            child: Icon(Icons.person_rounded, color: Colors.white),
+          ),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -98,7 +122,7 @@ class _Header extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                greeting,
+                greetingText,
                 style: const TextStyle(
                   color: AppColors.textMuted,
                   fontSize: 13,
