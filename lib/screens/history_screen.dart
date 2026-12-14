@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 
 import '../state/expense_store.dart';
@@ -11,36 +12,42 @@ class HistoryScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: store,
-      builder: (context, _) {
-        final txns = store.allTxns;
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
-          children: [
-            const Text(
-              'History',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textDark,
+    final colors = AppColors.of(context);
+
+    return Container(
+      color: colors.background,
+      child: ListenableBuilder(
+        listenable: store,
+        builder: (context, _) {
+          final txns = store.allTxns;
+
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
+            children: [
+              Text(
+                'History',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  color: colors.textDark,
+                ),
               ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              '${txns.length} transactions',
-              style: const TextStyle(color: AppColors.textMuted),
-            ),
-            if (txns.isEmpty)
-              const EmptyState(
-                title: 'Nothing recorded yet',
-                subtitle: 'Tap the + button to add your first one',
-              )
-            else
-              ...txns.map((t) => TxnTile(txn: t)),
-          ],
-        );
-      },
+              const SizedBox(height: 2),
+              Text(
+                '${txns.length} transactions',
+                style: TextStyle(color: colors.textMuted),
+              ),
+              if (txns.isEmpty)
+                const EmptyState(
+                  title: 'Nothing recorded yet',
+                  subtitle: 'Tap the + button to add your first one',
+                )
+              else
+                ...txns.map((t) => TxnTile(txn: t)),
+            ],
+          );
+        },
+      ),
     );
   }
 }

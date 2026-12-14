@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -12,29 +13,38 @@ class LimitCard extends StatelessWidget {
   final Period period;
 
   Future<void> _edit(BuildContext context) async {
-    // The dialog returns 0 for "Remove", or null if cancelled.
     final result = await showDialog<double>(
       context: context,
-      builder: (_) =>
-          _LimitDialog(period: period, current: store.limitFor(period)),
+      builder: (_) => _LimitDialog(
+        period: period,
+        current: store.limitFor(period),
+      ),
     );
+
     if (result == null) return;
+
     store.setLimit(period, result == 0 ? null : result);
   }
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
     final limit = store.limitFor(period);
     final spent = store.spentIn(period);
-    final ratio = limit == null ? 0.0 : (spent / limit).clamp(0.0, 1.0);
+    final ratio = limit == null
+        ? 0.0
+        : (spent / limit).clamp(0.0, 1.0);
     final over = limit != null && spent > limit;
+
     final color = over
         ? AppColors.expense
         : ratio >= 0.8
-        ? AppColors.accent
-        : AppColors.primary;
+            ? AppColors.accent
+            : AppColors.primary;
 
     String status;
+
     if (limit == null) {
       status = 'Spent ${peso(spent)} - no limit set';
     } else if (over) {
@@ -46,13 +56,17 @@ class LimitCard extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(top: 10),
       child: Material(
-        color: AppColors.surface,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(18),
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
           onTap: () => _edit(context),
-          child: Padding(
+          child: Container(
             padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: colors.border),
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -61,16 +75,16 @@ class LimitCard extends StatelessWidget {
                     Expanded(
                       child: Text(
                         period.label,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontWeight: FontWeight.w600,
-                          color: AppColors.textDark,
+                          color: colors.textDark,
                         ),
                       ),
                     ),
-                    const Icon(
+                    Icon(
                       Icons.edit_rounded,
                       size: 18,
-                      color: AppColors.textMuted,
+                      color: colors.textMuted,
                     ),
                   ],
                 ),
@@ -79,7 +93,9 @@ class LimitCard extends StatelessWidget {
                   status,
                   style: TextStyle(
                     fontSize: 12,
-                    color: over ? AppColors.expense : AppColors.textMuted,
+                    color: over
+                        ? AppColors.expense
+                        : colors.textMuted,
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -88,7 +104,7 @@ class LimitCard extends StatelessWidget {
                   child: LinearProgressIndicator(
                     value: ratio,
                     minHeight: 8,
-                    backgroundColor: AppColors.background,
+                    backgroundColor: colors.border,
                     valueColor: AlwaysStoppedAnimation<Color>(color),
                   ),
                 ),
@@ -102,7 +118,10 @@ class LimitCard extends StatelessWidget {
 }
 
 class _LimitDialog extends StatefulWidget {
-  const _LimitDialog({required this.period, required this.current});
+  const _LimitDialog({
+    required this.period,
+    required this.current,
+  });
 
   final Period period;
   final double? current;
@@ -115,6 +134,7 @@ class _LimitDialogState extends State<_LimitDialog> {
   late final _ctrl = TextEditingController(
     text: widget.current?.toStringAsFixed(2) ?? '',
   );
+
   String? _error;
 
   @override
@@ -125,25 +145,48 @@ class _LimitDialogState extends State<_LimitDialog> {
 
   void _save() {
     final amount = double.tryParse(_ctrl.text.trim());
-    if (amount == null || amount <= 0) {
-      setState(() => _error = 'Enter an amount greater than zero');
+
+    if (amount == null || !amount.isFinite || amount <= 0) {
+      setState(() {
+        _error = 'Enter an amount greater than zero';
+      });
       return;
     }
+
     Navigator.pop(context, amount);
   }
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
     return AlertDialog(
-      title: Text('Limit for ${widget.period.label.toLowerCase()}'),
+      backgroundColor: colors.surface,
+      title: Text(
+        'Limit for ${widget.period.label.toLowerCase()}',
+        style: TextStyle(color: colors.textDark),
+      ),
       content: TextField(
         controller: _ctrl,
         autofocus: true,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        keyboardType: const TextInputType.numberWithOptions(
+          decimal: true,
+        ),
         inputFormatters: [
-          FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+          FilteringTextInputFormatter.allow(
+            RegExp(r'^\d*\.?\d{0,2}'),
+          ),
         ],
-        decoration: InputDecoration(prefixText: '₱ ', errorText: _error),
+        style: TextStyle(color: colors.textDark),
+        decoration: InputDecoration(
+          prefixText: '₱ ',
+          prefixStyle: TextStyle(color: colors.textDark),
+          errorText: _error,
+          labelStyle: TextStyle(color: colors.textMuted),
+          enabledBorder: OutlineInputBorder(
+            borderSide: BorderSide(color: colors.border),
+          ),
+        ),
         onSubmitted: (_) => _save(),
       ),
       actions: [
@@ -156,7 +199,10 @@ class _LimitDialogState extends State<_LimitDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
-        FilledButton(onPressed: _save, child: const Text('Save')),
+        FilledButton(
+          onPressed: _save,
+          child: const Text('Save'),
+        ),
       ],
     );
   }

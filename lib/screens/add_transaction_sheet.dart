@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -8,10 +9,12 @@ import '../theme/app_colors.dart';
 /// Opens the "Add transaction" bottom sheet.
 /// Returns true for income, false for expense, or null if cancelled.
 Future<bool?> showAddTransactionSheet(BuildContext context) {
+  final colors = AppColors.of(context);
+
   return showModalBottomSheet<bool>(
     context: context,
-    isScrollControlled: true, // lets the sheet rise above the keyboard
-    backgroundColor: AppColors.surface,
+    isScrollControlled: true,
+    backgroundColor: colors.surface,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
     ),
@@ -49,56 +52,74 @@ class _AddSheetState extends State<_AddSheet> {
   }
 
   Future<void> _save() async {
-  final amount = double.tryParse(_amountCtrl.text.trim());
+    final amount = double.tryParse(_amountCtrl.text.trim());
 
-  if (amount == null || amount <= 0) {
-    setState(() => _error = 'Enter an amount greater than zero');
-    return;
+    if (amount == null || !amount.isFinite || amount <= 0) {
+      setState(() {
+        _error = 'Enter an amount greater than zero';
+      });
+      return;
+    }
+
+    final title = _titleCtrl.text.trim();
+
+    try {
+      await store.add(
+        title: title.isEmpty ? _category.label : title,
+        category: _category,
+        amount: amount,
+        isIncome: _isIncome,
+      );
+
+      if (!mounted) return;
+      Navigator.pop(context, _isIncome);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Could not save transaction. Please try again.';
+      });
+    }
   }
 
-  final title = _titleCtrl.text.trim();
+  InputDecoration _decoration(
+    String hint, {
+    String? prefix,
+    required AppPalette colors,
+  }) {
+    OutlineInputBorder border(Color color, [double width = 1]) {
+      return OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: color, width: width),
+      );
+    }
 
-  try {
-    await store.add(
-      title: title.isEmpty ? _category.label : title,
-      category: _category,
-      amount: amount,
-      isIncome: _isIncome,
-    );
-
-    if (!mounted) return;
-    Navigator.pop(context, _isIncome);
-  } catch (e) {
-    if (!mounted) return;
-    setState(() => _error = 'Could not save transaction. Please try again.');
-  }
-}
-
-  InputDecoration _decoration(String hint, {String? prefix}) {
-    OutlineInputBorder border(Color color, [double width = 1]) =>
-        OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: color, width: width),
-        );
     return InputDecoration(
       hintText: hint,
+      hintStyle: TextStyle(color: colors.textMuted),
       prefixText: prefix,
+      prefixStyle: TextStyle(color: colors.textDark),
       counterText: '',
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      enabledBorder: border(AppColors.border),
+      filled: true,
+      fillColor: colors.surface,
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: 14,
+        vertical: 14,
+      ),
+      enabledBorder: border(colors.border),
       focusedBorder: border(AppColors.primary, 2),
-      border: border(AppColors.border),
+      border: border(colors.border),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
     final options = _isIncome
         ? Category.incomeOptions
         : Category.expenseOptions;
 
     return Padding(
-      // keeps the sheet above the keyboard
       padding: EdgeInsets.only(
         bottom: MediaQuery.of(context).viewInsets.bottom,
       ),
@@ -111,27 +132,33 @@ class _AddSheetState extends State<_AddSheet> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
+                Text(
                   'Add transaction',
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.textDark,
+                    color: colors.textDark,
                   ),
                 ),
                 IconButton(
                   onPressed: () => Navigator.pop(context),
                   tooltip: 'Close',
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.close_rounded,
-                    color: AppColors.textMuted,
+                    color: colors.textMuted,
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 8),
-            _TypeToggle(isIncome: _isIncome, onChanged: _setType),
+
+            _TypeToggle(
+              isIncome: _isIncome,
+              onChanged: _setType,
+            ),
+
             const SizedBox(height: 16),
+
             TextField(
               controller: _amountCtrl,
               autofocus: true,
@@ -139,28 +166,52 @@ class _AddSheetState extends State<_AddSheet> {
                 decimal: true,
               ),
               inputFormatters: [
-                // digits with up to 2 decimals
-                FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+                FilteringTextInputFormatter.allow(
+                  RegExp(r'^\d*\.?\d{0,2}'),
+                ),
               ],
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-              decoration: _decoration('0.00', prefix: '₱ '),
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w600,
+                color: colors.textDark,
+              ),
+              decoration: _decoration(
+                '0.00',
+                prefix: '₱ ',
+                colors: colors,
+              ),
               onChanged: (_) {
-                if (_error != null) setState(() => _error = null);
+                if (_error != null) {
+                  setState(() => _error = null);
+                }
               },
             ),
+
             const SizedBox(height: 12),
+
             TextField(
               controller: _titleCtrl,
               maxLength: 30,
               textCapitalization: TextCapitalization.sentences,
-              decoration: _decoration('What was it for?'),
+              style: TextStyle(color: colors.textDark),
+              decoration: _decoration(
+                'What was it for?',
+                colors: colors,
+              ),
             ),
+
             const SizedBox(height: 14),
-            const Text(
+
+            Text(
               'Category',
-              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+              style: TextStyle(
+                fontSize: 12,
+                color: colors.textMuted,
+              ),
             ),
+
             const SizedBox(height: 8),
+
             GridView.count(
               crossAxisCount: 4,
               shrinkWrap: true,
@@ -170,15 +221,20 @@ class _AddSheetState extends State<_AddSheet> {
               childAspectRatio: 1,
               children: options.map((c) {
                 final selected = c == _category;
+
                 return InkWell(
                   borderRadius: BorderRadius.circular(14),
                   onTap: () => setState(() => _category = c),
                   child: Container(
                     decoration: BoxDecoration(
-                      color: selected ? AppColors.primarySoft : Colors.white,
+                      color: selected
+                          ? colors.primarySoft
+                          : colors.surface,
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                        color: selected ? AppColors.primary : AppColors.border,
+                        color: selected
+                            ? AppColors.primary
+                            : colors.border,
                         width: selected ? 2 : 1,
                       ),
                     ),
@@ -189,9 +245,9 @@ class _AddSheetState extends State<_AddSheet> {
                         const SizedBox(height: 4),
                         Text(
                           c.label,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
-                            color: AppColors.textDark,
+                            color: colors.textDark,
                           ),
                         ),
                       ],
@@ -200,6 +256,7 @@ class _AddSheetState extends State<_AddSheet> {
                 );
               }).toList(),
             ),
+
             SizedBox(
               height: 28,
               child: _error == null
@@ -215,6 +272,7 @@ class _AddSheetState extends State<_AddSheet> {
                       ),
                     ),
             ),
+
             SizedBox(
               width: double.infinity,
               child: FilledButton(
@@ -228,7 +286,10 @@ class _AddSheetState extends State<_AddSheet> {
                 ),
                 child: const Text(
                   'Save',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ),
@@ -241,15 +302,21 @@ class _AddSheetState extends State<_AddSheet> {
 
 /// Expense | Income switch.
 class _TypeToggle extends StatelessWidget {
-  const _TypeToggle({required this.isIncome, required this.onChanged});
+  const _TypeToggle({
+    required this.isIncome,
+    required this.onChanged,
+  });
 
   final bool isIncome;
   final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
     Widget tab(String label, bool income, Color activeColor) {
       final selected = isIncome == income;
+
       return Expanded(
         child: GestureDetector(
           onTap: () => onChanged(income),
@@ -265,7 +332,7 @@ class _TypeToggle extends StatelessWidget {
                 label,
                 style: TextStyle(
                   fontWeight: FontWeight.w600,
-                  color: selected ? Colors.white : AppColors.textMuted,
+                  color: selected ? Colors.white : colors.textMuted,
                 ),
               ),
             ),
@@ -277,8 +344,9 @@ class _TypeToggle extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: AppColors.background,
+        color: colors.background,
         borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.border),
       ),
       child: Row(
         children: [

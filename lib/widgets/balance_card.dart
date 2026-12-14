@@ -1,9 +1,9 @@
+
 import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
 import '../utils/format.dart';
 
-/// Big teal card with total balance, income and expenses.
 class BalanceCard extends StatelessWidget {
   const BalanceCard({
     super.key,
@@ -24,18 +24,30 @@ class BalanceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    final gradientColors = isDark
+        ? const [
+            Color(0xFF087968),
+            Color(0xFF073E39),
+          ]
+        : const [
+            AppColors.primary,
+            AppColors.primaryDark,
+          ];
+
     return Container(
       padding: const EdgeInsets.fromLTRB(22, 14, 22, 22),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppColors.primary, AppColors.primaryDark],
+        gradient: LinearGradient(
+          colors: gradientColors,
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(26),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withAlpha(70),
+            color: AppColors.primary.withAlpha(isDark ? 35 : 70),
             blurRadius: 24,
             offset: const Offset(0, 12),
           ),
@@ -49,7 +61,10 @@ class BalanceCard extends StatelessWidget {
             children: [
               const Text(
                 'Total Balance',
-                style: TextStyle(color: Colors.white70, fontSize: 14),
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 14,
+                ),
               ),
               IconButton(
                 onPressed: onToggleHide,
@@ -137,7 +152,10 @@ class _MiniStat extends StatelessWidget {
               children: [
                 Text(
                   label,
-                  style: const TextStyle(color: Colors.white70, fontSize: 11),
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 11,
+                  ),
                 ),
                 FittedBox(
                   fit: BoxFit.scaleDown,

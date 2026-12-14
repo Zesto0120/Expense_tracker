@@ -1,9 +1,9 @@
+
 import 'package:flutter/material.dart';
 
 import '../state/expense_store.dart';
 import '../theme/app_colors.dart';
 
-/// "Today | This week | This month" toggle.
 class PeriodSelector extends StatelessWidget {
   const PeriodSelector({
     super.key,
@@ -16,15 +16,19 @@ class PeriodSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colors.border),
       ),
       child: Row(
         children: Period.values.map((p) {
           final selected = p == value;
+
           return Expanded(
             child: GestureDetector(
               onTap: () => onChanged(p),
@@ -32,7 +36,9 @@ class PeriodSelector extends StatelessWidget {
                 duration: const Duration(milliseconds: 200),
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 decoration: BoxDecoration(
-                  color: selected ? AppColors.primary : Colors.transparent,
+                  color: selected
+                      ? AppColors.primary
+                      : Colors.transparent,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Center(
@@ -41,7 +47,9 @@ class PeriodSelector extends StatelessWidget {
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
                       fontSize: 13,
-                      color: selected ? Colors.white : AppColors.textMuted,
+                      color: selected
+                          ? Colors.white
+                          : colors.textMuted,
                     ),
                   ),
                 ),

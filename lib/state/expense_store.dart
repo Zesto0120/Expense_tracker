@@ -1,3 +1,4 @@
+
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -13,12 +14,53 @@ enum Period {
   const Period(this.label);
 }
 
-/// The "brain" of the app. It holds all transactions and does the math.
-/// Screens listen to it, so when something changes (add / delete / filter)
-/// every screen refreshes automatically.
+/// The severity of a category budget reminder.
+enum BudgetAlertLevel {
+  approaching,
+  reached,
+  exceeded,
+}
+
+/// Information displayed in the notification center.
+class BudgetAlert {
+  const BudgetAlert({
+    required this.category,
+    required this.spent,
+    required this.limit,
+    required this.percentage,
+    required this.level,
+  });
+
+  final Category category;
+  final double spent;
+  final double limit;
+  final int percentage;
+  final BudgetAlertLevel level;
+
+  String get key => '${category.name}_${level.name}';
+
+  String get title => switch (level) {
+        BudgetAlertLevel.approaching =>
+          '${category.label} budget approaching',
+        BudgetAlertLevel.reached =>
+          '${category.label} budget reached',
+        BudgetAlertLevel.exceeded =>
+          '${category.label} budget exceeded',
+      };
+
+  String get message => switch (level) {
+        BudgetAlertLevel.approaching =>
+          'You have used $percentage% of your monthly budget.',
+        BudgetAlertLevel.reached =>
+          'You have used 100% of your monthly budget.',
+        BudgetAlertLevel.exceeded =>
+          'You have exceeded your monthly budget by ₱${(spent - limit).toStringAsFixed(2)}.',
+      };
+}
+
 class ExpenseStore extends ChangeNotifier {
   ExpenseStore();
-   
+
   final List<Txn> _all = [];
   bool isLoading = false;
 
@@ -32,133 +74,258 @@ class ExpenseStore extends ChangeNotifier {
   Category? get filter => _filter;
   bool get hideAmounts => _hideAmounts;
 
-  // ---------------------------------------------------------------- reading
+  // ---------------------------------------------------------------
+  // BUDGET NOTIFICATION READ STATUS
 
-  Future<void> loadTransactions() async {
-  isLoading = true;
-  notifyListeners();
+  final Set<String> _readBudgetAlertKeys = {};
 
-  try {
-    final user = FirebaseAuth.instance.currentUser;
+  /// All categories currently at or above 80% of their monthly limit.
+  List<BudgetAlert> get budgetAlerts {
+    final alerts = <BudgetAlert>[];
 
-    if (user == null) {
-      throw Exception('No authenticated user found.');
-    }
+    for (final category in Category.expenseOptions) {
+      final limit = categoryLimitFor(category);
 
-    final snapshot = await FirebaseFirestore.instance
-        .collection('users')
-        .doc(user.uid)
-        .collection('transactions')
-        .get();
+      if (limit == null || limit <= 0) continue;
 
-        debugPrint('LOADING USER: ${user.uid}');
-        debugPrint('TRANSACTIONS FOUND: ${snapshot.docs.length}');
+      final spent = spentThisMonth(category);
+      final ratio = spent / limit;
 
-    _all.clear();
+      if (ratio < 0.8) continue;
 
-    for (final doc in snapshot.docs) {
-      final data = doc.data();
+      final level = ratio > 1
+          ? BudgetAlertLevel.exceeded
+          : ratio >= 1
+              ? BudgetAlertLevel.reached
+              : BudgetAlertLevel.approaching;
 
-      final categoryName = data['category'] as String;
-
-      _all.add(
-        Txn(
-          id: _nextId++,
-          firestoreId: doc.id,
-          title: data['title'] as String,
-          category: Category.values.byName(categoryName),
-          amount: (data['amount'] as num).toDouble(),
-          date: (data['date'] as Timestamp).toDate(),
-          isIncome: data['isIncome'] as bool,
+      alerts.add(
+        BudgetAlert(
+          category: category,
+          spent: spent,
+          limit: limit,
+          percentage: (ratio * 100).round(),
+          level: level,
         ),
       );
     }
 
-    debugPrint('TOTAL LOADED: ${_all.length}');
-    debugPrint('CURRENT PERIOD: $_period');
-    debugPrint('PERIOD START: $_periodStart');
-    debugPrint('VISIBLE TRANSACTIONS: ${visibleTxns.length}');
-    debugPrint('CALCULATED BALANCE: $balance');
+    alerts.sort((a, b) {
+      return b.percentage.compareTo(a.percentage);
+    });
 
-for (final txn in _all) {
-  debugPrint(
-    'TRANSACTION: ${txn.title} | '
-    'DATE: ${txn.date} | '
-    'AMOUNT: ${txn.amount} | '
-    'INCOME: ${txn.isIncome}',
-  );
-}
+    return alerts;
+  }
 
+  /// Alerts that have not yet been read.
+  List<BudgetAlert> get unreadBudgetAlerts {
+    return budgetAlerts
+        .where((alert) => !_readBudgetAlertKeys.contains(alert.key))
+        .toList();
+  }
 
-  } finally {
-    isLoading = false;
+  /// Number of unread alerts, used by the notification badge.
+  int get unreadBudgetAlertCount => unreadBudgetAlerts.length;
+
+  /// Marks all currently active budget alerts as read.
+  void markBudgetAlertsRead() {
+    for (final alert in budgetAlerts) {
+      _readBudgetAlertKeys.add(alert.key);
+    }
+
     notifyListeners();
   }
-}
 
-  /// First moment of today, this week (Monday) or this month.
+  // ---------------------------------------------------------------
+  // FIRESTORE REFERENCES
+
+  DocumentReference<Map<String, dynamic>>? get _userRef {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return null;
+
+    return FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid);
+  }
+
+  // ---------------------------------------------------------------
+  // TRANSACTIONS
+
+  Future<void> loadTransactions() async {
+    isLoading = true;
+    notifyListeners();
+
+    try {
+      final userRef = _userRef;
+
+      if (userRef == null) {
+        throw Exception('No authenticated user found.');
+      }
+
+      final transactionSnapshot =
+          await userRef.collection('transactions').get();
+
+      final budgetSnapshot =
+          await userRef.collection('categoryBudgets').get();
+
+      _all.clear();
+      _nextId = 1;
+      _categoryLimits.clear();
+      _readBudgetAlertKeys.clear();
+
+      for (final doc in transactionSnapshot.docs) {
+        final data = doc.data();
+        final categoryName = data['category'] as String;
+
+        _all.add(
+          Txn(
+            id: _nextId++,
+            firestoreId: doc.id,
+            title: data['title'] as String,
+            category: Category.values.byName(categoryName),
+            amount: (data['amount'] as num).toDouble(),
+            date: (data['date'] as Timestamp).toDate(),
+            isIncome: data['isIncome'] as bool,
+          ),
+        );
+      }
+
+      for (final doc in budgetSnapshot.docs) {
+        final category = Category.values.byName(doc.id);
+        final amount = doc.data()['monthlyLimit'];
+
+        if (amount is num) {
+          _categoryLimits[category] = amount.toDouble();
+        }
+      }
+
+      debugPrint('TRANSACTIONS FOUND: ${_all.length}');
+      debugPrint('CATEGORY BUDGETS LOADED: ${_categoryLimits.length}');
+    } finally {
+      isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  // ---------------------------------------------------------------
+  // PERIODS
+
   DateTime _startOf(Period p) {
     final now = DateTime.now();
+
     return switch (p) {
       Period.today => DateTime(now.year, now.month, now.day),
-      Period.week => DateTime(now.year, now.month, now.day - (now.weekday - 1)),
+      Period.week =>
+        DateTime(now.year, now.month, now.day - (now.weekday - 1)),
       Period.month => DateTime(now.year, now.month, 1),
     };
   }
 
   DateTime get _periodStart => _startOf(_period);
 
-  // ---------------------------------------------------------------- limits
+  // ---------------------------------------------------------------
+  // OVERALL SPENDING LIMITS
 
-  /// Spending limits set by the user. No entry means no limit.
   final Map<Period, double> _limits = {};
 
   double? limitFor(Period p) => _limits[p];
 
-  /// Total expenses today, this week or this month.
   double spentIn(Period p) {
     final start = _startOf(p);
+
     return _all
         .where((t) => !t.isIncome && !t.date.isBefore(start))
         .fold(0.0, (sum, t) => sum + t.amount);
   }
 
-  /// Limits that have been passed.
   List<Period> get exceededLimits => Period.values.where((p) {
     final limit = _limits[p];
     return limit != null && spentIn(p) > limit;
   }).toList();
 
-  /// Pass null to remove the limit.
   void setLimit(Period p, double? amount) {
     if (amount == null) {
       _limits.remove(p);
     } else {
       _limits[p] = amount;
     }
+
     notifyListeners();
   }
 
+  // ---------------------------------------------------------------
+  // CATEGORY MONTHLY BUDGETS
+
+  final Map<Category, double> _categoryLimits = {};
+
+  double? categoryLimitFor(Category category) {
+    return _categoryLimits[category] ?? category.monthlyLimit;
+  }
+
+  Future<void> setCategoryLimit(
+    Category category,
+    double amount,
+  ) async {
+    if (amount <= 0) {
+      throw Exception('Budget limit must be greater than zero.');
+    }
+
+    final userRef = _userRef;
+
+    if (userRef == null) {
+      throw Exception('No authenticated user found.');
+    }
+
+    await userRef
+        .collection('categoryBudgets')
+        .doc(category.name)
+        .set({
+      'monthlyLimit': amount,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+
+    _categoryLimits[category] = amount;
+    notifyListeners();
+  }
+
+  double spentThisMonth(Category category) {
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, 1);
+
+    return _all
+        .where(
+          (t) =>
+              !t.isIncome &&
+              t.category == category &&
+              !t.date.isBefore(start),
+        )
+        .fold(0.0, (sum, t) => sum + t.amount);
+  }
+
+  // ---------------------------------------------------------------
+  // SORTING AND DISPLAY
+
   List<Txn> _sorted(Iterable<Txn> items) {
     final list = items.toList();
+
     list.sort((a, b) {
       final byDate = b.date.compareTo(a.date);
       return byDate != 0 ? byDate : b.id.compareTo(a.id);
     });
+
     return list;
   }
 
-  /// Every transaction, newest first (History screen).
   List<Txn> get allTxns => _sorted(_all);
 
-  /// Transactions inside the selected period (Today / Week / Month).
   List<Txn> get periodTxns =>
       _sorted(_all.where((t) => !t.date.isBefore(_periodStart)));
 
-  /// Period transactions, narrowed by the tapped category (if any).
   List<Txn> get visibleTxns {
     final list = periodTxns;
+
     if (_filter == null) return list;
+
     return list.where((t) => t.category == _filter).toList();
   }
 
@@ -171,32 +338,23 @@ for (final txn in _all) {
 
   double get balance => income - expense;
 
-  /// Expense totals per category, biggest first (for the donut chart).
   List<MapEntry<Category, double>> get expenseByCategory {
     final totals = <Category, double>{};
+
     for (final t in periodTxns) {
       if (!t.isIncome) {
         totals[t.category] = (totals[t.category] ?? 0) + t.amount;
       }
     }
+
     final entries = totals.entries.toList();
     entries.sort((a, b) => b.value.compareTo(a.value));
+
     return entries;
   }
 
-  /// How much was spent on [category] this calendar month (Budget screen).
-  double spentThisMonth(Category category) {
-    final now = DateTime.now();
-    final start = DateTime(now.year, now.month, 1);
-    return _all
-        .where(
-          (t) =>
-              !t.isIncome && t.category == category && !t.date.isBefore(start),
-        )
-        .fold(0.0, (sum, t) => sum + t.amount);
-  }
-
-  // ---------------------------------------------------------------- changing
+  // ---------------------------------------------------------------
+  // CHANGING FILTERS AND SETTINGS
 
   void setPeriod(Period p) {
     _period = p;
@@ -204,7 +362,6 @@ for (final txn in _all) {
     notifyListeners();
   }
 
-  /// Tap a category to filter; tap the same one again to clear.
   void toggleFilter(Category c) {
     _filter = _filter == c ? null : c;
     notifyListeners();
@@ -220,103 +377,99 @@ for (final txn in _all) {
     notifyListeners();
   }
 
- Future<void> add({
-  required String title,
-  required Category category,
-  required double amount,
-  required bool isIncome,
-}) async {
-  final user = FirebaseAuth.instance.currentUser;
+  // ---------------------------------------------------------------
+  // ADD TRANSACTION
 
-  if (user == null) {
-    throw Exception('No authenticated user found.');
+  Future<void> add({
+    required String title,
+    required Category category,
+    required double amount,
+    required bool isIncome,
+  }) async {
+    final userRef = _userRef;
+
+    if (userRef == null) {
+      throw Exception('No authenticated user found.');
+    }
+
+    final date = DateTime.now();
+
+    final transactionRef =
+        userRef.collection('transactions').doc();
+
+    await transactionRef.set({
+      'title': title,
+      'category': category.name,
+      'amount': amount,
+      'date': Timestamp.fromDate(date),
+      'isIncome': isIncome,
+    });
+
+    _all.add(
+      Txn(
+        id: _nextId++,
+        firestoreId: transactionRef.id,
+        title: title,
+        category: category,
+        amount: amount,
+        date: date,
+        isIncome: isIncome,
+      ),
+    );
+
+    notifyListeners();
   }
 
-  final date = DateTime.now();
+  // ---------------------------------------------------------------
+  // REMOVE TRANSACTION
 
-  final transactionRef = FirebaseFirestore.instance
-      .collection('users')
-      .doc(user.uid)
-      .collection('transactions')
-      .doc();
-
-  debugPrint('USER UID: ${user.uid}');
-debugPrint('FIRESTORE PATH: ${transactionRef.path}');
-
-await transactionRef.set({
-  'title': title,
-  'category': category.name,
-  'amount': amount,
-  'date': Timestamp.fromDate(date),
-  'isIncome': isIncome,
-});
-
-debugPrint('FIRESTORE SAVE SUCCESSFUL');
-
-  _all.add(
-    Txn(
-      id: _nextId++,
-      firestoreId: transactionRef.id,
-      title: title,
-      category: category,
-      amount: amount,
-      date: date,
-      isIncome: isIncome,
-    ),
-  );
-
-  notifyListeners();
-}
-
-  /// Removes a transaction and returns it (so it can be restored by "Undo").
   Future<Txn?> remove(int id) async {
-  final index = _all.indexWhere((t) => t.id == id);
-  if (index == -1) return null;
+    final index = _all.indexWhere((t) => t.id == id);
 
-  final txn = _all[index];
-  final user = FirebaseAuth.instance.currentUser;
+    if (index == -1) return null;
 
-  if (user == null || txn.firestoreId == null) {
-    throw Exception('Transaction or user not found.');
+    final txn = _all[index];
+    final userRef = _userRef;
+
+    if (userRef == null || txn.firestoreId == null) {
+      throw Exception('Transaction or user not found.');
+    }
+
+    await userRef
+        .collection('transactions')
+        .doc(txn.firestoreId)
+        .delete();
+
+    final removed = _all.removeAt(index);
+    notifyListeners();
+
+    return removed;
   }
 
-  await FirebaseFirestore.instance
-      .collection('users')
-      .doc(user.uid)
-      .collection('transactions')
-      .doc(txn.firestoreId)
-      .delete();
+  // ---------------------------------------------------------------
+  // RESTORE TRANSACTION
 
-  final removed = _all.removeAt(index);
-  notifyListeners();
+  Future<void> restore(Txn txn) async {
+    final userRef = _userRef;
 
-  return removed;
-}
+    if (userRef == null || txn.firestoreId == null) {
+      throw Exception('Transaction or user not found.');
+    }
 
- Future<void> restore(Txn txn) async {
-  final user = FirebaseAuth.instance.currentUser;
+    await userRef
+        .collection('transactions')
+        .doc(txn.firestoreId)
+        .set({
+      'title': txn.title,
+      'category': txn.category.name,
+      'amount': txn.amount,
+      'date': Timestamp.fromDate(txn.date),
+      'isIncome': txn.isIncome,
+    });
 
-  if (user == null || txn.firestoreId == null) {
-    throw Exception('Transaction or user not found.');
+    _all.add(txn);
+    notifyListeners();
   }
-
-  await FirebaseFirestore.instance
-      .collection('users')
-      .doc(user.uid)
-      .collection('transactions')
-      .doc(txn.firestoreId)
-      .set({
-    'title': txn.title,
-    'category': txn.category.name,
-    'amount': txn.amount,
-    'date': Timestamp.fromDate(txn.date),
-    'isIncome': txn.isIncome,
-  });
-
-  _all.add(txn);
-  notifyListeners();
-}
-
 }
 
 /// One shared store for the whole app.

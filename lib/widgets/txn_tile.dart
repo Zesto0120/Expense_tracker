@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 
 import '../models/txn.dart';
@@ -51,13 +52,17 @@ class TxnTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final amountColor = txn.isIncome ? AppColors.income : AppColors.expense;
+    final colors = AppColors.of(context);
+    final amountColor =
+        txn.isIncome ? AppColors.income : AppColors.expense;
+
     return Container(
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: colors.border),
       ),
       child: Row(
         children: [
@@ -68,7 +73,10 @@ class TxnTile extends StatelessWidget {
               color: txn.category.color.withAlpha(34),
               borderRadius: BorderRadius.circular(14),
             ),
-            child: Icon(txn.category.icon, color: txn.category.color),
+            child: Icon(
+              txn.category.icon,
+              color: txn.category.color,
+            ),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -79,18 +87,18 @@ class TxnTile extends StatelessWidget {
                   txn.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.w600,
                     fontSize: 15,
-                    color: AppColors.textDark,
+                    color: colors.textDark,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   '${txn.category.label} • ${dateLabel(txn.date)}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
-                    color: AppColors.textMuted,
+                    color: colors.textMuted,
                   ),
                 ),
               ],
@@ -108,10 +116,10 @@ class TxnTile extends StatelessWidget {
             onPressed: () => deleteWithUndo(context, txn),
             tooltip: 'Delete',
             visualDensity: VisualDensity.compact,
-            icon: const Icon(
+            icon: Icon(
               Icons.delete_outline_rounded,
               size: 20,
-              color: AppColors.textMuted,
+              color: colors.textMuted,
             ),
           ),
         ],
