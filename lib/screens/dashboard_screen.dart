@@ -6,6 +6,7 @@ import '../state/expense_store.dart';
 import '../theme/app_colors.dart';
 import '../widgets/balance_card.dart';
 import '../widgets/breakdown_card.dart';
+import '../widgets/dashboard_calendar.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/period_selector.dart';
 import '../widgets/section_title.dart';
@@ -33,12 +34,14 @@ class DashboardScreen extends StatelessWidget {
         builder: (context, _) {
           final txns = store.visibleTxns;
           final filter = store.filter;
+          final selectedDate = store.selectedDate;
 
           return ListView(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
             children: [
               _Header(onProfileTap: onProfileTap),
               const SizedBox(height: 20),
+
               BalanceCard(
                 balance: store.balance,
                 income: store.income,
@@ -46,29 +49,44 @@ class DashboardScreen extends StatelessWidget {
                 hidden: store.hideAmounts,
                 onToggleHide: store.toggleHideAmounts,
               ),
+
               const SizedBox(height: 20),
+
               PeriodSelector(
                 value: store.period,
                 onChanged: store.setPeriod,
               ),
-              const SizedBox(height: 20),
+
+              const SizedBox(height: 16),
+
+              const DashboardCalendar(),
+
+              const SizedBox(height: 24),
+
               const SectionTitle('Spending Breakdown'),
               const SizedBox(height: 12),
+
               BreakdownCard(
                 entries: store.expenseByCategory,
                 total: store.expense,
                 selected: filter,
                 onSelect: store.toggleFilter,
               ),
+
               const SizedBox(height: 24),
+
               SectionTitle(
-                filter == null
-                    ? 'Recent Transactions'
-                    : '${filter.label} Transactions',
+                filter != null
+                    ? '${filter.label} Transactions'
+                    : selectedDate != null
+                        ? 'Transactions - ${selectedDate.day}/${selectedDate.month}/${selectedDate.year}'
+                        : 'Recent Transactions',
                 actionLabel: filter == null ? 'See all' : 'Clear filter',
                 onAction: filter == null ? onSeeAll : store.clearFilter,
               ),
+
               const SizedBox(height: 2),
+
               if (txns.isEmpty)
                 EmptyState(
                   title: filter == null

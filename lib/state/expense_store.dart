@@ -1,12 +1,16 @@
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+
 import '../models/category.dart';
 import '../models/txn.dart';
 
 enum Period {
   today('Today'),
+  yesterday('Yesterday'),
   week('This week'),
   month('This month');
 
@@ -59,20 +63,114 @@ class BudgetAlert {
 }
 
 class ExpenseStore extends ChangeNotifier {
-  ExpenseStore();
+  ExpenseStore() {
+    _calendarTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => refreshCalendarDate(),
+    );
+  }
 
   final List<Txn> _all = [];
-  bool isLoading = false;
 
+  bool isLoading = false;
   int _nextId = 1;
 
   Period _period = Period.month;
   Category? _filter;
   bool _hideAmounts = false;
 
-  Period get period => _period;
+  DateTime _currentDate = DateTime.now();
+  DateTime? _selectedDate;
+  Timer? _calendarTimer;
+
+  Period? get period => _selectedDate == null ? _period : null;
+  DateTime? get selectedDate => _selectedDate;
+
   Category? get filter => _filter;
   bool get hideAmounts => _hideAmounts;
+
+  // ---------------------------------------------------------------
+  // AUTOMATIC CALENDAR REFRESH
+
+  /// Checks whether the actual local calendar date has changed.
+  void refreshCalendarDate() {
+    final now = DateTime.now();
+
+    final oldDate = DateTime(
+      _currentDate.year,
+      _currentDate.month,
+      _currentDate.day,
+    );
+
+    final newDate = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    );
+
+    if (oldDate != newDate) {
+      _currentDate = now;
+      notifyListeners();
+    }
+  }
+
+  /// Refreshes the date when the app becomes active again.
+  void onAppResumed() {
+    refreshCalendarDate();
+  }
+
+  // ---------------------------------------------------------------
+  // DATE RANGE CALCULATIONS
+
+  DateTime _startOf(Period p) {
+    final now = _currentDate;
+
+    return switch (p) {
+      Period.today => DateTime(
+          now.year,
+          now.month,
+          now.day,
+        ),
+      Period.yesterday => DateTime(
+          now.year,
+          now.month,
+          now.day - 1,
+        ),
+      Period.week => DateTime(
+          now.year,
+          now.month,
+          now.day - (now.weekday - 1),
+        ),
+      Period.month => DateTime(
+          now.year,
+          now.month,
+          1,
+        ),
+    };
+  }
+
+  /// Exclusive ending date of the selected period.
+  DateTime _endOf(Period p) {
+    final start = _startOf(p);
+
+    return switch (p) {
+      Period.today => start.add(const Duration(days: 1)),
+      Period.yesterday => start.add(const Duration(days: 1)),
+      Period.week => start.add(const Duration(days: 7)),
+      Period.month => DateTime(
+          start.year,
+          start.month + 1,
+          1,
+        ),
+    };
+  }
+
+  bool _isWithinPeriod(DateTime date, Period p) {
+    final start = _startOf(p);
+    final end = _endOf(p);
+
+    return !date.isBefore(start) && date.isBefore(end);
+  }
 
   // ---------------------------------------------------------------
   // BUDGET NOTIFICATION READ STATUS
@@ -117,17 +215,14 @@ class ExpenseStore extends ChangeNotifier {
     return alerts;
   }
 
-  /// Alerts that have not yet been read.
   List<BudgetAlert> get unreadBudgetAlerts {
     return budgetAlerts
         .where((alert) => !_readBudgetAlertKeys.contains(alert.key))
         .toList();
   }
 
-  /// Number of unread alerts, used by the notification badge.
   int get unreadBudgetAlertCount => unreadBudgetAlerts.length;
 
-  /// Marks all currently active budget alerts as read.
   void markBudgetAlertsRead() {
     for (final alert in budgetAlerts) {
       _readBudgetAlertKeys.add(alert.key);
@@ -208,22 +303,6 @@ class ExpenseStore extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------
-  // PERIODS
-
-  DateTime _startOf(Period p) {
-    final now = DateTime.now();
-
-    return switch (p) {
-      Period.today => DateTime(now.year, now.month, now.day),
-      Period.week =>
-        DateTime(now.year, now.month, now.day - (now.weekday - 1)),
-      Period.month => DateTime(now.year, now.month, 1),
-    };
-  }
-
-  DateTime get _periodStart => _startOf(_period);
-
-  // ---------------------------------------------------------------
   // OVERALL SPENDING LIMITS
 
   final Map<Period, double> _limits = {};
@@ -231,17 +310,15 @@ class ExpenseStore extends ChangeNotifier {
   double? limitFor(Period p) => _limits[p];
 
   double spentIn(Period p) {
-    final start = _startOf(p);
-
     return _all
-        .where((t) => !t.isIncome && !t.date.isBefore(start))
+        .where((t) => !t.isIncome && _isWithinPeriod(t.date, p))
         .fold(0.0, (sum, t) => sum + t.amount);
   }
 
   List<Period> get exceededLimits => Period.values.where((p) {
-    final limit = _limits[p];
-    return limit != null && spentIn(p) > limit;
-  }).toList();
+        final limit = _limits[p];
+        return limit != null && spentIn(p) > limit;
+      }).toList();
 
   void setLimit(Period p, double? amount) {
     if (amount == null) {
@@ -289,15 +366,17 @@ class ExpenseStore extends ChangeNotifier {
   }
 
   double spentThisMonth(Category category) {
-    final now = DateTime.now();
+    final now = _currentDate;
     final start = DateTime(now.year, now.month, 1);
+    final end = DateTime(now.year, now.month + 1, 1);
 
     return _all
         .where(
           (t) =>
               !t.isIncome &&
               t.category == category &&
-              !t.date.isBefore(start),
+              !t.date.isBefore(start) &&
+              t.date.isBefore(end),
         )
         .fold(0.0, (sum, t) => sum + t.amount);
   }
@@ -318,8 +397,22 @@ class ExpenseStore extends ChangeNotifier {
 
   List<Txn> get allTxns => _sorted(_all);
 
-  List<Txn> get periodTxns =>
-      _sorted(_all.where((t) => !t.date.isBefore(_periodStart)));
+  List<Txn> get periodTxns {
+    if (_selectedDate != null) {
+      final start = _selectedDate!;
+      final end = start.add(const Duration(days: 1));
+
+      return _sorted(
+        _all.where(
+          (t) => !t.date.isBefore(start) && t.date.isBefore(end),
+        ),
+      );
+    }
+
+    return _sorted(
+      _all.where((t) => _isWithinPeriod(t.date, _period)),
+    );
+  }
 
   List<Txn> get visibleTxns {
     final list = periodTxns;
@@ -329,8 +422,9 @@ class ExpenseStore extends ChangeNotifier {
     return list.where((t) => t.category == _filter).toList();
   }
 
-  double get income =>
-      periodTxns.where((t) => t.isIncome).fold(0.0, (sum, t) => sum + t.amount);
+  double get income => periodTxns
+      .where((t) => t.isIncome)
+      .fold(0.0, (sum, t) => sum + t.amount);
 
   double get expense => periodTxns
       .where((t) => !t.isIncome)
@@ -358,6 +452,18 @@ class ExpenseStore extends ChangeNotifier {
 
   void setPeriod(Period p) {
     _period = p;
+    _selectedDate = null;
+    _filter = null;
+    notifyListeners();
+  }
+
+  void setSelectedDate(DateTime date) {
+    _selectedDate = DateTime(
+      date.year,
+      date.month,
+      date.day,
+    );
+
     _filter = null;
     notifyListeners();
   }
@@ -469,6 +575,12 @@ class ExpenseStore extends ChangeNotifier {
 
     _all.add(txn);
     notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _calendarTimer?.cancel();
+    super.dispose();
   }
 }
 

@@ -11,7 +11,7 @@ class PeriodSelector extends StatelessWidget {
     required this.onChanged,
   });
 
-  final Period value;
+  final Period? value;
   final ValueChanged<Period> onChanged;
 
   @override
@@ -42,14 +42,17 @@ class PeriodSelector extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Center(
-                  child: Text(
-                    p.label,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
-                      color: selected
-                          ? Colors.white
-                          : colors.textMuted,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      p.label,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                        color: selected
+                            ? Colors.white
+                            : colors.textMuted,
+                      ),
                     ),
                   ),
                 ),
