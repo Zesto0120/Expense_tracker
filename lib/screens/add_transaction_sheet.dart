@@ -6,8 +6,6 @@ import '../models/category.dart';
 import '../state/expense_store.dart';
 import '../theme/app_colors.dart';
 
-/// Opens the "Add transaction" bottom sheet.
-/// Returns true for income, false for expense, or null if cancelled.
 Future<bool?> showAddTransactionSheet(BuildContext context) {
   final colors = AppColors.of(context);
 
@@ -35,6 +33,10 @@ class _AddSheetState extends State<_AddSheet> {
 
   bool _isIncome = false;
   Category _category = Category.food;
+
+  String _selectedPeriod = 'Today';
+  DateTime _transactionDate = DateTime.now();
+
   String? _error;
 
   @override
@@ -51,6 +53,69 @@ class _AddSheetState extends State<_AddSheet> {
     });
   }
 
+  void _setPeriod(String period) {
+    setState(() {
+      _selectedPeriod = period;
+      _transactionDate = DateTime.now();
+    });
+  }
+
+  DateTime _weekStart(DateTime date) {
+    return DateTime(
+      date.year,
+      date.month,
+      date.day - (date.weekday - 1),
+    );
+  }
+
+  DateTime _monthStart(DateTime date) {
+    return DateTime(date.year, date.month, 1);
+  }
+
+  DateTime _monthEnd(DateTime date) {
+    return DateTime(date.year, date.month + 1, 0);
+  }
+
+  String _formatDate(DateTime date) {
+    const months = [
+      'January', 'February', 'March', 'April',
+      'May', 'June', 'July', 'August',
+      'September', 'October', 'November', 'December',
+    ];
+
+    return '${months[date.month - 1]} ${date.day}, ${date.year}';
+  }
+
+  Future<void> _selectDate() async {
+    final now = DateTime.now();
+
+    final firstDate = switch (_selectedPeriod) {
+      'This Week' => _weekStart(now),
+      'This Month' => _monthStart(now),
+      _ => DateTime(now.year, now.month, now.day),
+    };
+
+    final lastDate = switch (_selectedPeriod) {
+      'This Week' => firstDate.add(const Duration(days: 6)),
+      'This Month' => _monthEnd(now),
+      _ => DateTime(now.year, now.month, now.day),
+    };
+
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: _transactionDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
+      helpText: 'Select transaction date',
+    );
+
+    if (selected != null && mounted) {
+      setState(() {
+        _transactionDate = selected;
+      });
+    }
+  }
+
   Future<void> _save() async {
     final amount = double.tryParse(_amountCtrl.text.trim());
 
@@ -63,12 +128,18 @@ class _AddSheetState extends State<_AddSheet> {
 
     final title = _titleCtrl.text.trim();
 
+    // Today always uses the actual current date.
+    final date = _selectedPeriod == 'Today'
+        ? DateTime.now()
+        : _transactionDate;
+
     try {
       await store.add(
         title: title.isEmpty ? _category.label : title,
         category: _category,
         amount: amount,
         isIncome: _isIncome,
+        date: date,
       );
 
       if (!mounted) return;
@@ -200,6 +271,133 @@ class _AddSheetState extends State<_AddSheet> {
               ),
             ),
 
+            const SizedBox(height: 8),
+
+            Text(
+              'Transaction period',
+              style: TextStyle(
+                fontSize: 12,
+                color: colors.textMuted,
+              ),
+            ),
+            const SizedBox(height: 8),
+
+            Row(
+              children: ['Today', 'This Week', 'This Month'].map((period) {
+                final selected = _selectedPeriod == period;
+
+                return Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => _setPeriod(period),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 12,
+                          horizontal: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? colors.primarySoft
+                              : colors.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: selected
+                                ? AppColors.primary
+                                : colors.border,
+                            width: selected ? 2 : 1,
+                          ),
+                        ),
+                        child: Center(
+                          child: Text(
+                            period,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: selected
+                                  ? AppColors.primary
+                                  : colors.textMuted,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+
+            const SizedBox(height: 12),
+
+            if (_selectedPeriod == 'Today')
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: colors.background,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: colors.border),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.calendar_today_rounded,
+                      color: AppColors.primary,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      'Today · ${_formatDate(DateTime.now())}',
+                      style: TextStyle(
+                        color: colors.textDark,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              InkWell(
+                onTap: _selectDate,
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 15,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: colors.border),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.calendar_today_rounded,
+                        color: AppColors.primary,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          _formatDate(_transactionDate),
+                          style: TextStyle(
+                            color: colors.textDark,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        Icons.arrow_drop_down_rounded,
+                        color: colors.textMuted,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
             const SizedBox(height: 14),
 
             Text(
@@ -300,7 +498,6 @@ class _AddSheetState extends State<_AddSheet> {
   }
 }
 
-/// Expense | Income switch.
 class _TypeToggle extends StatelessWidget {
   const _TypeToggle({
     required this.isIncome,

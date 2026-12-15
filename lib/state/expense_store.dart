@@ -487,44 +487,45 @@ class ExpenseStore extends ChangeNotifier {
   // ADD TRANSACTION
 
   Future<void> add({
-    required String title,
-    required Category category,
-    required double amount,
-    required bool isIncome,
-  }) async {
-    final userRef = _userRef;
+  required String title,
+  required Category category,
+  required double amount,
+  required bool isIncome,
+  DateTime? date,
+}) async {
+  final userRef = _userRef;
 
-    if (userRef == null) {
-      throw Exception('No authenticated user found.');
-    }
-
-    final date = DateTime.now();
-
-    final transactionRef =
-        userRef.collection('transactions').doc();
-
-    await transactionRef.set({
-      'title': title,
-      'category': category.name,
-      'amount': amount,
-      'date': Timestamp.fromDate(date),
-      'isIncome': isIncome,
-    });
-
-    _all.add(
-      Txn(
-        id: _nextId++,
-        firestoreId: transactionRef.id,
-        title: title,
-        category: category,
-        amount: amount,
-        date: date,
-        isIncome: isIncome,
-      ),
-    );
-
-    notifyListeners();
+  if (userRef == null) {
+    throw Exception('No authenticated user found.');
   }
+
+  final transactionDate = date ?? DateTime.now();
+
+  final transactionRef =
+      userRef.collection('transactions').doc();
+
+  await transactionRef.set({
+    'title': title,
+    'category': category.name,
+    'amount': amount,
+    'date': Timestamp.fromDate(transactionDate),
+    'isIncome': isIncome,
+  });
+
+  _all.add(
+    Txn(
+      id: _nextId++,
+      firestoreId: transactionRef.id,
+      title: title,
+      category: category,
+      amount: amount,
+      date: transactionDate,
+      isIncome: isIncome,
+    ),
+  );
+
+  notifyListeners();
+}
 
   // ---------------------------------------------------------------
   // REMOVE TRANSACTION
