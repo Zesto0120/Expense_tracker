@@ -36,6 +36,17 @@ class DashboardScreen extends StatelessWidget {
           final filter = store.filter;
           final selectedDate = store.selectedDate;
 
+          // Use calendar-based income totals for each dashboard period.
+          // If a specific calendar date is selected, use that date's income.
+          final displayedIncome = selectedDate != null
+              ? store.income
+              : switch (store.period) {
+                  Period.today => store.incomeToday,
+                  Period.week => store.incomeThisWeek,
+                  Period.month => store.incomeThisMonth,
+                  null => store.income,
+                };
+
           return ListView(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
             children: [
@@ -44,7 +55,7 @@ class DashboardScreen extends StatelessWidget {
 
               BalanceCard(
                 balance: store.balance,
-                income: store.income,
+                income: displayedIncome,
                 expense: store.expense,
                 hidden: store.hideAmounts,
                 onToggleHide: store.toggleHideAmounts,
